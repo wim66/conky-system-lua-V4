@@ -1,69 +1,66 @@
 #!/bin/bash
-# This script creates an autostart by changing to the theme folder before executing conky
-# Conkies can be started individually through terminal from their directory (conky -c conky.conf or cd /path/to/theme/ && conky -c conky.conf)
+# autostart-All.sh
+# conky-system-lua V4.2 (improved)
+# Starts all three Conky widgets and checks for repo updates.
 
-# Kill any running conky instances
-killall conky
+set -euo pipefail
 
-# Ensure script is run from the directory it is located in
+# Always run from the directory containing this script
 cd "$(dirname "$0")"
-# Start system conky
+
+# Kill any existing Conky instances
+killall conky 2>/dev/null || true
+
+# Start widgets with a short stagger so they don't race on the X connection
+echo "Starting system widget..."
 sh conky-system-lua-V4/autostart.sh
 sleep 1
 
-# Start clock conky
+echo "Starting clock widget..."
 sh conky-clock-lua-V1/autostart.sh
 sleep 1
 
-# Start vnstat conky
+echo "Starting vnstat widget..."
 sh conky-vnstat-lua/autostart.sh
-# Exit script
 
+# ── Git update check ────────────────────────────────────────────────────────
 sleep 5
-# Checking for update for conky-system-lua
-# Check if we're in a git repository
+
 if [ ! -d .git ]; then
-    echo "Error: This is not a git repository"
-    notify-send "Git Update Check" "Error: This is not a git repository" -u critical
-    exit 1
+    notify-send -a Conky "Git Update Check" "Not a git repository" -u critical
+    exit 0
 fi
 
-# Get the remote URL and ensure it uses HTTPS
-REMOTE_URL=$(git remote get-url origin)
+# Ensure remote uses HTTPS (not SSH, which needs a key)
+REMOTE_URL=$(git remote get-url origin 2>/dev/null || echo "")
 if [[ "$REMOTE_URL" == git@github.com:* ]]; then
-    # Convert SSH to HTTPS
-    REPO_PATH=$(echo "$REMOTE_URL" | sed 's/git@github.com:/https:\/\/github.com\//')
-    git remote set-url origin "$REPO_PATH"
-    echo "Remote URL converted to HTTPS: $REPO_PATH"
+    HTTPS_URL="https://github.com/${REMOTE_URL#git@github.com:}"
+    git remote set-url origin "$HTTPS_URL"
 fi
 
-# Fetch remote info
-git fetch origin
+# Fetch and compare
+git fetch origin --quiet
 
-# Compare local branch with remote
-CURRENT_BRANCH=$(git rev-parse --abbrev-ref HEAD)
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
 LOCAL=$(git rev-parse HEAD)
-REMOTE=$(git rev-parse origin/$CURRENT_BRANCH)
+REMOTE=$(git rev-parse "origin/$BRANCH" 2>/dev/null || echo "")
+
+if [ -z "$REMOTE" ]; then
+    echo "Could not determine remote commit; skipping update check."
+    exit 0
+fi
 
 if [ "$LOCAL" = "$REMOTE" ]; then
-    echo "Repository is up-to-date"
     notify-send -a Conky "Git Update Check" "conky-system-lua-V4 is up-to-date" -u low
 else
-    echo "Updates are available!"
-    echo "Local commit: $LOCAL"
-    echo "Remote commit: $REMOTE"
-    echo "Use 'git pull' to download the updates"
-    notify-send -a Conky "Git Update Check" "Git updates available for conky-system-lua-V4\nUse 'git pull' to download the updates" -u critical
-    # Speel een belgeluid af
-    if command -v paplay >/dev/null 2>&1; then
-        # Gebruik PulseAudio met een standaard systeemgeluid
-        paplay /usr/share/sounds/freedesktop/stereo/bell.oga
-    elif command -v aplay >/dev/null 2>&1; then
-        # Fallback naar ALSA met een standaard geluid
-        aplay /usr/share/sounds/alsa/Noise.wav
-    else
-        echo "Warning: Geen audio player (paplay of aplay) gevonden"
+    notify-send -a Conky "Git Update Check" \
+        "Updates available for conky-system-lua-V4\nRun 'git pull' to download." -u critical
+    # Play a bell sound if a suitable player is available
+    if command -v paplay &>/dev/null; then
+        paplay /usr/share/sounds/freedesktop/stereo/bell.oga 2>/dev/null || true
+    elif command -v aplay &>/dev/null; then
+        aplay /usr/share/sounds/alsa/Noise.wav 2>/dev/null || true
     fi
 fi
-# Exit script
+
 exit 0
