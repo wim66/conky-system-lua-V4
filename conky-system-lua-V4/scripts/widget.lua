@@ -8,11 +8,15 @@
 --   - settings.lua loading centralised in utils
 --   - Shared color-parsing via utils (no duplication)
 
+-- Bootstrap: voeg de map van dit bestand toe aan package.path zodat
+-- require('utils') en andere scripts/ modules altijd gevonden worden,
+-- ongeacht de werkmap van Conky.
+local _src = debug.getinfo(1, "S").source:match("^@(.+)$") or ""
+local _dir = _src:match("^(.*/)") or "./"
+package.path = _dir .. "?.lua;" .. package.path
+
 local utils = require("utils")
 utils.setup_cairo()
-
--- Load sub-modules (scripts/ directory already in package.path via conky.conf cwd)
-package.path = "./scripts/?.lua;" .. package.path
 
 local function try_require(name)
     local ok, err = pcall(require, name)

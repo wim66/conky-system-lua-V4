@@ -5,7 +5,7 @@
 function conky_vars()
 
     -- Set network interface for all scripts here
-    var_NETWORK = "enp0s25"
+    var_NETWORK = "enp0s31f6"
 
     use_FONT = "zekton"
     -- https://www.dafont.com/zekton.font

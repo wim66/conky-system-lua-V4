@@ -4,7 +4,7 @@
 
 function conky_vars()
         -- Set wifi interface here
-        var_WIFI = "enp0s25"
+        var_WIFI = "enp0s31f6"
 
         use_FONT = "zekton"
         -- https://www.dafont.com/zekton.font

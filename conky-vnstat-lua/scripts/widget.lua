@@ -1,6 +1,10 @@
 -- widget.lua
 -- conky-vnstat-lua V4.2 (improved)
--- Main entry point for the vnstat network widget.
+-- Main entry point voor de vnstat network widget.
+
+local _src = debug.getinfo(1, "S").source:match("^@(.+)$") or ""
+local _dir = _src:match("^(.*/)") or "./"
+package.path = _dir .. "?.lua;" .. package.path
 
 local utils = require("utils")
 utils.setup_cairo()

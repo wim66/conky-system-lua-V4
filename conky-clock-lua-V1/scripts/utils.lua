@@ -34,21 +34,24 @@ end
 -- Loads settings.lua from the widget's parent directory (one level up from scripts/).
 -- Call once at module load time.
 function M.load_settings()
-    local src = debug.getinfo(2, 'S').source:match("^@?(.*[\\/])[^\\/]-$") or ""
-    -- scripts/ -> parent
-    local parent = src:match("^(.*[\\/])[^\\/]+[\\/]$") or src
-    local path = parent .. "?.lua"
-    if not package.path:find(path, 1, true) then
-        package.path = package.path .. ";" .. path
+    -- utils.lua zit in  <widget>/scripts/utils.lua
+    -- settings.lua zit in <widget>/settings.lua  (één map hoger)
+    local utils_src = debug.getinfo(1, 'S').source:match("^@(.+)$") or ""
+    local scripts_dir = utils_src:match("^(.*/)") or "./"
+    -- één niveau omhoog: scripts/ -> widget-map
+    local widget_dir = scripts_dir:match("^(.*/)%w+/$") or scripts_dir
+
+    local settings_path = widget_dir .. "?.lua"
+    if not package.path:find(settings_path, 1, true) then
+        package.path = package.path .. ";" .. settings_path
     end
+
     local ok, err = pcall(require, "settings")
     if not ok then
-        print("utils: Error loading settings.lua: " .. tostring(err))
-        os.exit(1)
+        error("utils: Error loading settings.lua: " .. tostring(err), 2)
     end
     if type(conky_vars) ~= "function" then
-        print("utils: conky_vars() not defined in settings.lua")
-        os.exit(1)
+        error("utils: conky_vars() not defined in settings.lua", 2)
     end
     conky_vars()
 end

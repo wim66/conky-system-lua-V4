@@ -2,6 +2,10 @@
 -- conky-clock-lua V4.2 (improved)
 -- Main entry point for the clock widget.
 
+local _src = debug.getinfo(1, "S").source:match("^@(.+)$") or ""
+local _dir = _src:match("^(.*/)") or "./"
+package.path = _dir .. "?.lua;" .. package.path
+
 local utils = require("utils")
 utils.setup_cairo()
 
