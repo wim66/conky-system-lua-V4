@@ -117,21 +117,50 @@ local function last_modified(file)
     return t
 end
 
+local function file_exists(path)
+    local f = io.open(path, "r")
+    if f then f:close(); return true end
+    return false
+end
+
 local function update_cache()
-    if (os.time() - last_modified(cache_file_apt)) > cache_duration then
-        os.execute("apt list --upgradable > " .. cache_file_apt .. " 2>/dev/null &")
+    -- Eerste keer (bestand bestaat niet): synchroon wachten zodat de cache
+    -- direct beschikbaar is. Bij verversen (bestand oud): achtergrond (&).
+    local function needs_update(path)
+        return not file_exists(path) or (os.time() - last_modified(path)) > cache_duration
     end
-    if (os.time() - last_modified(cache_file_pacman)) > cache_duration then
-        os.execute("checkupdates > " .. cache_file_pacman .. " 2>/dev/null &")
+    local function run(cmd, is_first_run)
+        if is_first_run then
+            os.execute(cmd)           -- synchroon: wacht tot klaar
+        else
+            os.execute(cmd .. " &")   -- achtergrond: blokkeert niet
+        end
     end
-    if (os.time() - last_modified(cache_file_aur)) > cache_duration then
-        local h = io.popen("command -v yay >/dev/null 2>&1 && echo yay || command -v paru >/dev/null 2>&1 && echo paru || echo none")
-        local aur = h:read("*a"):gsub("\n", "")
-        h:close()
+
+    local apt_first    = not file_exists(cache_file_apt)
+    local pacman_first = not file_exists(cache_file_pacman)
+    local aur_first    = not file_exists(cache_file_aur)
+
+    if needs_update(cache_file_apt) then
+        run("apt list --upgradable > " .. cache_file_apt .. " 2>/dev/null", apt_first)
+    end
+    if needs_update(cache_file_pacman) then
+        run("checkupdates > " .. cache_file_pacman .. " 2>/dev/null", pacman_first)
+    end
+    if needs_update(cache_file_aur) then
+        local aur = "none"
+        for _, path in ipairs({"/usr/bin/yay", "/usr/local/bin/yay", "/usr/bin/paru", "/usr/local/bin/paru"}) do
+            local f = io.open(path, "r")
+            if f then
+                f:close()
+                aur = path:match("([^/]+)$")
+                break
+            end
+        end
         if aur == "yay" then
-            os.execute("yay -Qua > " .. cache_file_aur .. " 2>/dev/null &")
+            run("yay -Qua > " .. cache_file_aur .. " 2>/dev/null", aur_first)
         elseif aur == "paru" then
-            os.execute("paru -Qua > " .. cache_file_aur .. " 2>/dev/null &")
+            run("paru -Qua > " .. cache_file_aur .. " 2>/dev/null", aur_first)
         end
     end
 end
@@ -163,9 +192,10 @@ local function load_package_lines()
 
     local lines = {}
 
-    local h = io.popen("command -v apt >/dev/null 2>&1 && echo apt || echo pacman")
-    local pm = h:read("*a"):gsub("\n", "")
-    h:close()
+    -- Detecteer package manager via bestandssysteem (betrouwbaarder dan command -v)
+    local pm = "pacman"
+    local apt_f = io.open("/usr/bin/apt", "r")
+    if apt_f then apt_f:close(); pm = "apt" end
 
     if pm == "apt" then
         local f = io.open(cache_file_apt, "r")
@@ -239,7 +269,7 @@ end
 local function cpu_block(xc, cfg)
     return {
         {
-            text = "${execi 6000 cat /proc/cpuinfo | grep -i 'model name' -m 1 | cut -c13- | sed 's/^[^I]*Intel/Intel/' | sed 's/CPU.*$//' | sed 's/@.*$//' | sed 's/  */ /g'}",
+            text      = "${execi 6000 cat /proc/cpuinfo | grep -i 'model name' -m 1 | cut -c13- | sed 's/^[^I]*Intel/Intel/' | sed 's/CPU.*$//' | sed 's/@.*$//' | sed 's/  */ /g'}",
             font_size = cfg.FONT_SIZE,
             x = cfg.TEXT_MARGIN, y = 87,
             colour = COLORS.SECONDARY,
