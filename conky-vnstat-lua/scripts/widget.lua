@@ -1,37 +1,86 @@
 -- widget.lua
 -- conky-vnstat-lua V4.2 (improved)
--- Main entry point voor de vnstat network widget.
+-- Main entry point voor de vnstat widget.
+-- Utils zijn direct ingesloten (geen aparte utils.lua nodig voor deze widget).
 
 local _src = debug.getinfo(1, "S").source:match("^@(.+)$") or ""
-local _dir = _src:match("^(.*/)") or "./"
+local _dir = _src:match("^(.*/)")  or "./"
 package.path = _dir .. "?.lua;" .. package.path
 
-local utils = require("utils")
-utils.setup_cairo()
+-- === Cairo setup ===
+require 'cairo'
+local ok, cairo_xlib = pcall(require, 'cairo_xlib')
+if not ok then
+    cairo_xlib = setmetatable({}, { __index = function(_, k) return _G[k] end })
+end
 
-package.path = "./scripts/?.lua;" .. package.path
+local function create_surface()
+    local cw = conky_window
+    local cs = cairo_xlib_surface_create(cw.display, cw.drawable, cw.visual, cw.width, cw.height)
+    return cs, cairo_create(cs)
+end
+local function destroy_surface(cs, cr)
+    cairo_destroy(cr); cairo_surface_destroy(cs)
+end
 
-local ok, err = pcall(require, "text")
-if not ok then print("vnstat/widget: Error loading text.lua: " .. tostring(err)) end
+-- === Settings loader ===
+local function load_settings()
+    local widget_dir = _dir:match("^(.*/)%w+/$") or _dir
+    local p = widget_dir .. "?.lua"
+    if not package.path:find(p, 1, true) then
+        package.path = package.path .. ";" .. p
+    end
+    local ok, err = pcall(require, "settings")
+    if not ok then error("Error loading settings.lua: " .. tostring(err), 2) end
+    if type(conky_vars) ~= "function" then error("conky_vars() not defined in settings.lua", 2) end
+    conky_vars()
+end
 
-utils.load_settings()
+-- === Color helpers ===
+local function hex_to_rgba(hex, alpha)
+    return ((hex >> 16) & 0xFF) / 255,
+           ((hex >> 8)  & 0xFF) / 255,
+           ( hex        & 0xFF) / 255,
+           alpha
+end
 
-local unpack = utils.unpack
+local function parse_color_gradient(str, default)
+    if type(str) ~= "string" then return default end
+    local g = {}
+    for pos, hex, alpha in str:gmatch("([%d%.]+),0x(%x+),([%d%.]+)") do
+        g[#g+1] = { tonumber(pos), tonumber(hex, 16), tonumber(alpha) }
+    end
+    return (#g >= 2) and g or default
+end
 
+local function parse_solid_color(str, default)
+    if type(str) ~= "string" then return default end
+    local hex, alpha = str:match("0x(%x+),([%d%.]+)")
+    if hex and alpha then return { { 1, tonumber(hex, 16), tonumber(alpha) } } end
+    return default
+end
+
+local unpack = table.unpack or unpack
+
+-- === Load modules ===
+local ok2, err2 = pcall(require, "text")
+if not ok2 then print("vnstat/widget: Error loading text.lua: " .. tostring(err2)) end
+load_settings()
+
+-- === Colors from settings ===
 local DEFAULT_BORDER = { {0, 0x003E00, 1}, {0.5, 0x03F404, 1}, {1, 0x003E00, 1} }
 local DEFAULT_BG     = { {1, 0x000000, 0.5} }
 local DEFAULT_LAYER2 = { {0, 0x55007f, 0.5}, {0.5, 0xff69ff, 0.5}, {1, 0x55007f, 0.5} }
 
-local border_color = utils.parse_color_gradient(border_COLOR, DEFAULT_BORDER)
-local bg_color     = utils.parse_solid_color(bg_COLOR, DEFAULT_BG)
-local layer2_color = utils.parse_color_gradient(layer_2, DEFAULT_LAYER2)
+local border_color = parse_color_gradient(border_COLOR, DEFAULT_BORDER)
+local bg_color     = parse_solid_color(bg_COLOR, DEFAULT_BG)
+local layer2_color = parse_color_gradient(layer_2, DEFAULT_LAYER2)
 
 local layout = require("background-layout")
 local boxes  = layout.boxes_settings
 
-local function get_centered_x(canvas_width, box_width)
-    return (canvas_width - box_width) / 2
-end
+-- === Drawing ===
+local function get_centered_x(cw, bw) return (cw - bw) / 2 end
 
 local function draw_rounded_rect(cr, x, y, w, h, r)
     local tl, tr, br, bl = unpack(r)
@@ -50,35 +99,37 @@ end
 
 local function draw_background()
     if not conky_window then return end
-    local cs, cr = utils.create_surface()
+    local cs, cr = create_surface()
     local cw = conky_window.width
 
     for _, box in ipairs(boxes) do
         if not box.draw_me then goto continue end
-        local x,y,w,h = box.x,box.y,box.w,box.h
-        if box.centre_x then x = get_centered_x(cw,w) end
-        local cx,cy = x+w/2, y+h/2
-        local angle = (box.rotation or 0)*math.pi/180
+        local x, y, w, h = box.x, box.y, box.w, box.h
+        if box.centre_x then x = get_centered_x(cw, w) end
+        local cx, cy = x+w/2, y+h/2
+        local angle  = (box.rotation or 0) * math.pi / 180
 
         if box.type == "background" then
             cairo_save(cr)
             cairo_translate(cr,cx,cy); cairo_rotate(cr,angle); cairo_translate(cr,-cx,-cy)
-            cairo_set_source_rgba(cr, utils.hex_to_rgba(box.colour[1][2], box.colour[1][3]))
+            cairo_set_source_rgba(cr, hex_to_rgba(box.colour[1][2], box.colour[1][3]))
             draw_rounded_rect(cr,x,y,w,h,box.corners); cairo_fill(cr)
             cairo_restore(cr)
+
         elseif box.type == "layer2" then
             local grad = cairo_pattern_create_linear(unpack(box.linear_gradient))
             for _,c in ipairs(box.colours) do
-                cairo_pattern_add_color_stop_rgba(grad,c[1],utils.hex_to_rgba(c[2],c[3]))
+                cairo_pattern_add_color_stop_rgba(grad, c[1], hex_to_rgba(c[2], c[3]))
             end
             cairo_save(cr)
             cairo_translate(cr,cx,cy); cairo_rotate(cr,angle); cairo_translate(cr,-cx,-cy)
             cairo_set_source(cr,grad); draw_rounded_rect(cr,x,y,w,h,box.corners); cairo_fill(cr)
             cairo_restore(cr); cairo_pattern_destroy(grad)
+
         elseif box.type == "border" then
             local grad = cairo_pattern_create_linear(unpack(box.linear_gradient))
             for _,c in ipairs(box.colour) do
-                cairo_pattern_add_color_stop_rgba(grad,c[1],utils.hex_to_rgba(c[2],c[3]))
+                cairo_pattern_add_color_stop_rgba(grad, c[1], hex_to_rgba(c[2], c[3]))
             end
             local b = box.border
             cairo_save(cr)
@@ -92,7 +143,7 @@ local function draw_background()
         end
         ::continue::
     end
-    utils.destroy_surface(cs, cr)
+    destroy_surface(cs, cr)
 end
 
 function conky_main()

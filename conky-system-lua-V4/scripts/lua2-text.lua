@@ -362,6 +362,27 @@ local function updates_block(xc)
     return t
 end
 
+-- Bitcoin price function
+local function bitcoin_price_block(xc)
+    local base_y = 615
+    return {
+        {
+            text = "Bitcoin Price",
+            h_align = "c",
+            x = xc,
+            y = base_y,
+            colour = COLORS.HIGHLIGHT
+        },
+        {
+            text = "${execi 300 ./scripts/get_bitcoin_price.sh}${cat ./bitcoin_price.txt}",
+            h_align = "c",
+            x = xc,
+            y = base_y + 15,
+            colour = COLORS.SUCCESS
+        }
+    }
+end
+
 -- === Text settings cache ===
 
 local _cache    = nil
@@ -383,7 +404,7 @@ local function generate_text_settings(xc, cfg)
     append(network_block(xc, cfg))
     append(processes_block(xc, cfg))
     append(updates_block(xc))
-    -- append(bitcoin_price_block(xc))
+    append(bitcoin_price_block(xc))
 
     _cache = t
     return t
